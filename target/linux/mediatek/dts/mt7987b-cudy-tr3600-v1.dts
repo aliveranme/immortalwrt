@@ -83,13 +83,13 @@
 
 &fan {
 	/*
-	 * 0 = off, 1 = 50%, 2 = 75%, 3 = 100%.
-	 * The upstream mt7987.dtsi curve starts the fan at 40 °C and jumps
-	 * straight from 50% to 75%; this board has a more useful middle step.
+	 * Match the stock TR3600 fan: PWM0, three cooling levels and the
+	 * official fand thresholds (70/95 °C, 15 °C hysteresis).
+	 * 0 = off, 1 = 50%, 2 = 100%.
 	 */
-	cooling-levels = <0 128 192 255>;
+	cooling-levels = <0 128 255>;
 	fan-supply = <&fan_3p3v>;
-	pwms = <&pwm 1 50000>;
+	pwms = <&pwm 0 50000>;
 	status = "okay";
 };
 
@@ -170,17 +170,17 @@
 };
 
 &pio {
-	pwm1_pins: pwm1-pins {
+	pwm0_pins: pwm0-pins {
 		mux {
 			function = "pwm";
-			groups = "pwm1_0";
+			groups = "pwm0";
 		};
 	};
 };
 
 &pwm {
 	pinctrl-names = "default";
-	pinctrl-0 = <&pwm1_pins>;
+	pinctrl-0 = <&pwm0_pins>;
 	status = "okay";
 };
 
@@ -288,30 +288,3 @@
 	status = "okay";
 };
 
-/*
- * The board fan is loud at 40 °C.  Raise the inherited active trips so the
- * fan stays off until 55 °C: the base mt7987.dtsi already maps active-low,
- * active-med and active-high to fan levels 1/2/3 (50/75/100%), so
- * overriding the trip temperatures is enough.  The hottest active trip
- * (active-hot) keeps driving CPU throttling.
- * tr3600-fan can override the active trip temperatures at runtime and
- * persist the choice in /etc/config/tr3600-fan.
- */
-&cpu_thermal {
-	trips {
-		cpu_trip_active_low: active-low {
-			temperature = <55000>;
-			hysteresis = <5000>;
-		};
-
-		cpu_trip_active_med: active-med {
-			temperature = <70000>;
-			hysteresis = <3000>;
-		};
-
-		cpu_trip_active_high: active-high {
-			temperature = <85000>;
-			hysteresis = <3000>;
-		};
-	};
-};

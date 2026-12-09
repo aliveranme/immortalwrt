@@ -1,0 +1,5 @@
+config info 'info'
+	option enabled '1'
+	option hysteresis '15'
+	option low_speed_temp '70'
+	option high_speed_temp '95'

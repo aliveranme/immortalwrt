@@ -1,0 +1,76 @@
+#!/bin/sh
+# TR3600 PWM fan thermal daemon, matching the stock Cudy behavior.
+# Supports two speed steps and strict hysteresis.
+
+THERMAL_ZONE=/sys/class/thermal/thermal_zone0
+COOLING_DEV=/sys/class/thermal/cooling_device0
+
+TRIP1=$(uci get fan.info.low_speed_temp)
+TRIP2=$(uci get fan.info.high_speed_temp)
+HYST=$(uci get fan.info.hysteresis)
+
+INTERVAL=5
+MAX_STATE=2
+
+get_trip_up() {
+	case $1 in
+		1) echo "$TRIP1" ;;
+		2) echo "$TRIP2" ;;
+		*) echo 0 ;;
+	esac
+}
+
+get_trip_down() {
+	local up
+	up=$(get_trip_up "$1")
+	echo $((up - HYST))
+}
+
+fan_monitor() {
+	while [ 1 ]; do
+		local temp_raw temp_c current_state new_state next up down
+		temp_raw=$(cat "$THERMAL_ZONE/temp" 2>/dev/null)
+		if [ -z "$temp_raw" ] || [ "$temp_raw" -eq 0 ]; then
+			sleep "$INTERVAL"
+			continue
+		fi
+		temp_c=$((temp_raw / 1000))
+
+		current_state=$(cat "$COOLING_DEV/cur_state" 2>/dev/null)
+		[ -n "$current_state" ] || current_state=0
+		new_state=$current_state
+
+		while [ "$new_state" -lt "$MAX_STATE" ]; do
+			next=$((new_state + 1))
+			up=$(get_trip_up "$next")
+			[ -n "$up" ] || break
+			if [ "$temp_c" -ge "$up" ]; then
+				new_state=$next
+			else
+				break
+			fi
+		done
+
+		while [ "$new_state" -gt 0 ]; do
+			down=$(get_trip_down "$new_state")
+			if [ "$temp_c" -le "$down" ]; then
+				new_state=$((new_state - 1))
+			else
+				break
+			fi
+		done
+
+		if [ "$new_state" -ne "$current_state" ]; then
+			if [ -w "$COOLING_DEV/cur_state" ]; then
+				echo "$new_state" > "$COOLING_DEV/cur_state"
+			fi
+			logger -t pwm-fan "Temp=${temp_c}C, State: $current_state -> $new_state"
+		fi
+
+		sleep "$INTERVAL"
+	done
+}
+
+# Let the daemon own the fan state instead of step_wise.
+echo "user_space" > "$THERMAL_ZONE/policy"
+fan_monitor
