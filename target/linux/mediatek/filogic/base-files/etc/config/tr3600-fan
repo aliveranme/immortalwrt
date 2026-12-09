@@ -1,0 +1,5 @@
+config fan 'fan'
+	option enabled '1'
+	option low '55'
+	option med '70'
+	option high '85'

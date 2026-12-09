@@ -1,0 +1,95 @@
+#!/bin/sh /etc/rc.common
+
+START=95
+
+CONFIG=tr3600-fan
+
+find_zone() {
+	local zone
+
+	for zone in /sys/class/thermal/thermal_zone*; do
+		[ -d "$zone" ] || continue
+		[ "$(cat "$zone/type" 2>/dev/null)" = cpu-thermal ] && {
+			echo "$zone"
+			return 0
+		}
+	done
+
+	return 1
+}
+
+find_trip() {
+	local zone=$1 type=$2 index label=$2 file
+
+	for file in "$zone"/trip_point_*_type; do
+		[ -f "$file" ] || continue
+		[ "$(cat "$file")" = active ] || continue
+		index=${file##*/trip_point_}
+		index=${index%_type}
+		case $index in
+			2) type=active-high ;;
+			3) type=active-med ;;
+			4) type=active-low ;;
+			*) continue ;;
+			esac
+		[ "$type" = "$label" ] || continue
+		echo "${file%_type}_temp"
+		return 0
+	done
+
+	return 1
+}
+
+set_trip() {
+	local zone=$1 type=$2 value=$3 file
+	local temp
+
+	case "$value" in
+		''|*[!0-9]*)
+			echo "tr3600-fan: invalid $type temperature '$value'" >&2
+			return 1
+			;;
+	esac
+	[ "$value" -ge 30 ] && [ "$value" -le 110 ] || {
+		echo "tr3600-fan: $type temperature must be 30..110" >&2
+		return 1
+	}
+
+	file=$(find_trip "$zone" "$type") || {
+		echo "tr3600-fan: missing $type trip" >&2
+		return 1
+	}
+	temp="${value}000"
+	[ "$(cat "$file")" != "$temp" ] || return 0
+	printf '%s\n' "$temp" > "$file"
+}
+
+load_config() {
+	config_load "$CONFIG"
+	config_get_bool enabled fan enabled 1
+	config_get low fan low 55
+	config_get med fan med 70
+	config_get high fan high 85
+}
+
+start_service() {
+	local zone status=0
+
+	[ "$(cat /tmp/sysinfo/board_name 2>/dev/null)" = cudy,tr3600-v1 ] || return 0
+	load_config
+	if [ "$enabled" = 0 ]; then
+		return 0
+	fi
+	zone=$(find_zone) || {
+		echo "tr3600-fan: cpu-thermal zone not found" >&2
+		return 1
+	}
+	if ! { [ "$low" -lt "$med" ] && [ "$med" -lt "$high" ]; }; then
+		echo "tr3600-fan: temperatures must increase: low < med < high" >&2
+		return 1
+	fi
+	set_trip "$zone" active-low "$low" || status=1
+	set_trip "$zone" active-med "$med" || status=1
+	set_trip "$zone" active-high "$high" || status=1
+	return "$status"
+}
