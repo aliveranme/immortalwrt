@@ -55,7 +55,8 @@
 
 		button-mode {
 			label = "mode";
-			linux,code = <KEY_SETUP>;
+			/* Report the mode switch as the OpenWrt BTN_0 hotplug event. */
+			linux,code = <BTN_0>;
 			gpios = <&pio 0 GPIO_ACTIVE_LOW>;
 		};
 
@@ -88,7 +89,7 @@
 	 */
 	cooling-levels = <0 128 192 255>;
 	fan-supply = <&fan_3p3v>;
-	pwms = <&pwm 1 50000 0>;
+	pwms = <&pwm 1 50000>;
 	status = "okay";
 };
 
@@ -110,7 +111,7 @@
 
 &mdio {
 	phy1: phy@1 {
-		compatible = "ethernet-phy-id001c.c849", "ethernet-phy-id4f51.ea19";
+		compatible = "ethernet-phy-ieee802.3-c45";
 		reg = <1>;
 		reset-gpios = <&pio 42 GPIO_ACTIVE_LOW>;
 		reset-assert-us = <100000>;
