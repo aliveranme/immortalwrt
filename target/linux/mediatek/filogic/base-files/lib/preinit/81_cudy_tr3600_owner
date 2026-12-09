@@ -1,0 +1,26 @@
+cudy_tr3600_store_owner() (
+	local slot owner_file="${TR3600_OWNER_FILE:-/.tr3600-owner}" current pending
+
+	slot=$(cat /sys/module/boot_param/parameters/boot_image_slot) || return 1
+	case "$slot" in 0|1) ;; *) return 1 ;; esac
+	# mount_root may return after falling back to fstools' temporary RAM overlay.
+	awk '$2 == "/" {
+		writable = ($4 ~ /(^|,)rw(,|$)/ && $3 != "tmpfs" && $3 != "ramfs" &&
+			$3 != "rootfs" && $1 != "overlayfs:/tmp/root")
+	} END { exit !writable }' /proc/mounts || return 1
+	[ ! -L "$owner_file" ] && { [ ! -e "$owner_file" ] || [ -f "$owner_file" ]; } || return 1
+	if [ -e "$owner_file" ]; then
+		current=$(cat "$owner_file" 2>/dev/null) || return 1
+		[ "$current" = "$slot" ] && return 0
+	fi
+	pending=$(mktemp "$owner_file.XXXXXX") || return 1
+	trap 'rm -f "$pending"' EXIT
+	printf '%s\n' "$slot" > "$pending" && mv -f "$pending" "$owner_file" && sync
+)
+
+cudy_tr3600_mark_owner() {
+	[ "$(board_name)" = cudy,tr3600-v1 ] || return 0
+	cudy_tr3600_store_owner || cudy_tr3600_preinit_recovery "could not record the shared overlay owner after mount_root"
+}
+
+[ "$INITRAMFS" = 1 ] || boot_hook_add preinit_main cudy_tr3600_mark_owner

@@ -1,0 +1,82 @@
+cudy_tr3600_prepare_overlay() (
+	local slot ubi data mp marker other_marker owner_file owner
+	slot=$(cat /sys/module/boot_param/parameters/boot_image_slot) || return 1
+	case "$slot" in 0|1) ;; *) return 1 ;; esac
+	. /lib/upgrade/nand.sh
+	ubi=$(nand_find_ubi ubi)
+	[ -n "$ubi" ] || return 1
+	data=$(nand_find_volume "$ubi" rootfs_data)
+	[ -n "$data" ] || return 1
+	mp=$(mktemp -d /tmp/tr3600-overlay.XXXXXX) || return 1
+	mount -t ubifs "/dev/$data" "$mp" || { rmdir "$mp"; return 1; }
+	trap 'umount "$mp" && rmdir "$mp" || exit 1' EXIT
+	marker="$mp/.tr3600-slot-$slot"
+	[ ! -L "$mp/upper" ] || return 1
+	[ ! -e "$mp/upper" ] || [ -d "$mp/upper" ] || return 1
+	owner_file="$mp/upper/.tr3600-owner"
+
+	if [ -f "$marker" ]; then
+		[ ! -L "$marker" ] || return 1
+
+		# fstools clears a pending overlay and restores the optional
+		# sysupgrade.tgz. Keep the marker until both the archive and the
+		# pending state are durable. fstools removes the marker during reset.
+		if [ -s "$marker" ]; then
+			[ ! -d "$mp/sysupgrade.tgz" ] || return 1
+			if ! [ "$marker" -ef "$mp/sysupgrade.tgz" ]; then
+				rm -f "$mp/.tr3600-restore.new" &&
+					ln "$marker" "$mp/.tr3600-restore.new" &&
+					mv -f "$mp/.tr3600-restore.new" "$mp/sysupgrade.tgz" || return 1
+			fi
+		else
+			rm -f "$mp/sysupgrade.tgz" || return 1
+		fi
+	else
+		[ ! -e "$marker" ] && [ ! -L "$marker" ] || return 1
+
+		# The overlay records the slot that initialized it. A different
+		# slot can only see this after a bootloader rollback; discard the
+		# foreign state instead of mounting it with another rootfs.
+		if [ -e "$owner_file" ] || [ -L "$owner_file" ]; then
+			[ -f "$owner_file" ] && [ ! -L "$owner_file" ] || return 1
+			owner=$(cat "$owner_file") || return 1
+			case "$owner" in 0|1) ;; *) return 1 ;; esac
+		else
+			owner="$slot"
+		fi
+		if [ "$owner" = "$slot" ]; then
+			other_marker="$mp/.tr3600-slot-$((1 - slot))"
+			[ -f "$other_marker" ] || return 0
+			if [ "$(readlink "$mp/.fs_state")" != 1 ]; then
+				[ "$other_marker" -ef "$mp/sysupgrade.tgz" ] || return 0
+				rm -f "$mp/sysupgrade.tgz" && sync
+				return $?
+			fi
+		fi
+		rm -f "$mp/sysupgrade.tgz" || return 1
+	fi
+
+	[ ! -d "$mp/.fs_state" ] && rm -f "$mp/upper/sysupgrade.tgz" &&
+		ln -sfn 1 "$mp/.tr3600-state.new" &&
+		mv -f "$mp/.tr3600-state.new" "$mp/.fs_state" &&
+		sync
+)
+
+cudy_tr3600_preinit_recovery() {
+	echo "TR3600: $1" >&2
+	if [ "$pi_preinit_no_failsafe" != y ]; then
+		export FAILSAFE=true
+		touch /tmp/failsafe
+		run_failsafe_hook
+	fi
+	# The hook dispatcher ignores return codes. Hold preinit here if recovery
+	# is disabled or its handler returns unexpectedly.
+	while :; do sleep 60; done
+}
+
+cudy_tr3600_overlay_hook() {
+	[ "$(board_name)" = cudy,tr3600-v1 ] || return 0
+	cudy_tr3600_prepare_overlay || cudy_tr3600_preinit_recovery "shared overlay preparation failed before mount_root"
+}
+
+[ "$INITRAMFS" = 1 ] || boot_hook_add preinit_main cudy_tr3600_overlay_hook

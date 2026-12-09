@@ -1,5 +1,6 @@
 REQUIRE_IMAGE_METADATA=1
 RAMFS_COPY_BIN='fitblk fit_check_sign'
+[ "$(board_name)" != cudy,tr3600-v1 ] || RAMFS_COPY_BIN="$RAMFS_COPY_BIN mktemp sha256sum head"
 
 asus_initial_setup()
 {
@@ -110,6 +111,13 @@ platform_do_upgrade() {
 	local board=$(board_name)
 
 	case "$board" in
+	cudy,tr3600-v1)
+		if ! cudy_tr3600_upgrade "$1"; then
+			echo "TR3600 upgrade failed; check the preceding error."
+			nand_do_upgrade_failed
+			exit 1
+		fi
+		;;
 	abt,asr3000|\
 	acer,predator-w6x-ubootmod|\
 	asus,zenwifi-bt8-ubootmod|\
@@ -359,6 +367,10 @@ platform_check_image() {
 	[ "$#" -gt 1 ] && return 1
 
 	case "$board" in
+	cudy,tr3600-v1)
+		cudy_tr3600_check_image "$1"
+		return $?
+		;;
 	abt,asr3000|\
 	acer,predator-w6x-ubootmod|\
 	asus,zenwifi-bt8-ubootmod|\
