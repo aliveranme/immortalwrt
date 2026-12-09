@@ -18,47 +18,38 @@ find_zone() {
 	return 1
 }
 
-find_trip() {
-	local zone=$1 type=$2 index label=$2 file
+# The thermal core enumerates trips in device-tree order.  Upstream
+# mt7987.dtsi has four active trips: the hottest one drives CPU throttling
+# and the other three drive the fan.  Pick the three coolest active trips by
+# temperature so the mapping does not depend on the trip indices, which
+# differ between the vendor and upstream device trees.
+find_fan_trips() {
+	local zone=$1 file index temp
 
 	for file in "$zone"/trip_point_*_type; do
 		[ -f "$file" ] || continue
 		[ "$(cat "$file")" = active ] || continue
 		index=${file##*/trip_point_}
 		index=${index%_type}
-		case $index in
-			2) type=active-high ;;
-			3) type=active-med ;;
-			4) type=active-low ;;
-			*) continue ;;
-			esac
-		[ "$type" = "$label" ] || continue
-		echo "${file%_type}_temp"
-		return 0
-	done
-
-	return 1
+		temp=$(cat "$zone/trip_point_${index}_temp") || continue
+		printf '%s %s\n' "$temp" "$index"
+	done | sort -n | sed -n '1,3p'
 }
 
 set_trip() {
-	local zone=$1 type=$2 value=$3 file
-	local temp
+	local file=$1 label=$2 value=$3 temp
 
 	case "$value" in
 		''|*[!0-9]*)
-			echo "tr3600-fan: invalid $type temperature '$value'" >&2
+			echo "tr3600-fan: invalid $label temperature '$value'" >&2
 			return 1
 			;;
 	esac
 	[ "$value" -ge 30 ] && [ "$value" -le 110 ] || {
-		echo "tr3600-fan: $type temperature must be 30..110" >&2
+		echo "tr3600-fan: $label temperature must be 30..110" >&2
 		return 1
 	}
 
-	file=$(find_trip "$zone" "$type") || {
-		echo "tr3600-fan: missing $type trip" >&2
-		return 1
-	}
 	temp="${value}000"
 	[ "$(cat "$file")" != "$temp" ] || return 0
 	printf '%s\n' "$temp" > "$file"
@@ -73,7 +64,7 @@ load_config() {
 }
 
 start_service() {
-	local zone status=0
+	local zone status=0 trips count low_idx med_idx high_idx
 
 	[ "$(cat /tmp/sysinfo/board_name 2>/dev/null)" = cudy,tr3600-v1 ] || return 0
 	load_config
@@ -88,8 +79,20 @@ start_service() {
 		echo "tr3600-fan: temperatures must increase: low < med < high" >&2
 		return 1
 	fi
-	set_trip "$zone" active-low "$low" || status=1
-	set_trip "$zone" active-med "$med" || status=1
-	set_trip "$zone" active-high "$high" || status=1
+	trips=$(find_fan_trips "$zone") || {
+		echo "tr3600-fan: cannot read thermal trips" >&2
+		return 1
+	}
+	count=$(printf '%s\n' "$trips" | wc -l)
+	[ "$count" -eq 3 ] || {
+		echo "tr3600-fan: expected three active fan trips, found $count" >&2
+		return 1
+	}
+	low_idx=$(printf '%s\n' "$trips" | sed -n '1p' | cut -d' ' -f2)
+	med_idx=$(printf '%s\n' "$trips" | sed -n '2p' | cut -d' ' -f2)
+	high_idx=$(printf '%s\n' "$trips" | sed -n '3p' | cut -d' ' -f2)
+	set_trip "$zone/trip_point_${low_idx}_temp" low "$low" || status=1
+	set_trip "$zone/trip_point_${med_idx}_temp" med "$med" || status=1
+	set_trip "$zone/trip_point_${high_idx}_temp" high "$high" || status=1
 	return "$status"
 }

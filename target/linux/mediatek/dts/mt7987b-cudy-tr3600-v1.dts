@@ -47,22 +47,22 @@
 		};
 	};
 
-	gpio-keys {
-		compatible = "gpio-keys";
+	gpio-keys-polled {
+		compatible = "gpio-keys-polled";
+		#address-cells = <1>;
+		#size-cells = <0>;
+		poll-interval = <20>;
 
 		button-mode {
 			label = "mode";
-			linux,code = <BTN_0>;
-			linux,input-type = <EV_SW>;
-			gpios = <&pio 0 GPIO_ACTIVE_HIGH>;
-			debounce-interval = <10>;
+			linux,code = <KEY_SETUP>;
+			gpios = <&pio 0 GPIO_ACTIVE_LOW>;
 		};
 
 		button-reset {
 			label = "reset";
 			linux,code = <KEY_RESTART>;
 			gpios = <&pio 1 GPIO_ACTIVE_LOW>;
-			debounce-interval = <10>;
 		};
 	};
 
@@ -110,11 +110,14 @@
 
 &mdio {
 	phy1: phy@1 {
-		compatible = "ethernet-phy-id001c.c849";
+		compatible = "ethernet-phy-id001c.c849", "ethernet-phy-id4f51.ea19";
 		reg = <1>;
 		reset-gpios = <&pio 42 GPIO_ACTIVE_LOW>;
 		reset-assert-us = <100000>;
 		reset-deassert-us = <120000>;
+		phy-mode = "2500base-x";
+		full-duplex;
+		pause;
 	};
 
 	phy15: phy@f {
@@ -285,10 +288,11 @@
 };
 
 /*
- * The board fan is loud at 40 °C and the inherited step_wise maps do not
- * form a useful curve.  Keep the fan off until 55 °C, then use the four
- * cooling levels above.  The thermal core always applies the deepest
- * requested cooling state, so these maps are evaluated independently.
+ * The board fan is loud at 40 °C.  Raise the inherited active trips so the
+ * fan stays off until 55 °C: the base mt7987.dtsi already maps active-low,
+ * active-med and active-high to fan levels 1/2/3 (50/75/100%), so
+ * overriding the trip temperatures is enough.  The hottest active trip
+ * (active-hot) keeps driving CPU throttling.
  * tr3600-fan can override the active trip temperatures at runtime and
  * persist the choice in /etc/config/tr3600-fan.
  */
@@ -307,23 +311,6 @@
 		cpu_trip_active_high: active-high {
 			temperature = <85000>;
 			hysteresis = <3000>;
-		};
-	};
-
-	cooling-maps {
-		fan-active-high {
-			cooling-device = <&fan 3 3>;
-			trip = <&cpu_trip_active_high>;
-		};
-
-		fan-active-med {
-			cooling-device = <&fan 2 2>;
-			trip = <&cpu_trip_active_med>;
-		};
-
-		fan-active-low {
-			cooling-device = <&fan 1 1>;
-			trip = <&cpu_trip_active_low>;
 		};
 	};
 };
