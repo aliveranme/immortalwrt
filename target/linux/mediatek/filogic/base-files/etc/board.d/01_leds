@@ -102,6 +102,9 @@ cudy,wbr3000uax-v1-ubootmod)
 	ucidef_set_led_default "lan_off" "lan_off" "red:wps" "1"
 	ucidef_set_led_netdev "lan" "lan" "blue:lan" "br-lan" "link tx rx"
 	;;
+cudy,tr3600-v1)
+	ucidef_set_led_default "status" "Status" "blue:status" "1"
+	;;
 elecom,wrc-x3000gs3)
 	ucidef_set_led_netdev "wan" "wan" "green:wan" "wan"
 	;;
